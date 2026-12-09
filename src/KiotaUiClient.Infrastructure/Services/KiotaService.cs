@@ -15,17 +15,18 @@ public partial class KiotaService : IKiotaService
         _logger = logger;
         _processRunner = processRunner;
     }
-    // Supported languages mapping
+    // Supported languages mapping (UI label -> kiota "-l" value).
+    // Kept in sync with Kiota's GenerationLanguage enum (Swift and CLI were removed in Kiota 1.28).
     private static readonly Dictionary<string, string> _languageCommands = new()
     {
         { "C#", "csharp" },
+        { "Dart", "dart" },
         { "Go", "go" },
+        { "HTTP", "http" },
         { "Java", "java" },
-        { "Php", "php" },
+        { "PHP", "php" },
         { "Python", "python" },
         { "Ruby", "ruby" },
-        { "Shell", "shell" },
-        { "Swift", "swift" },
         { "TypeScript", "typescript" }
     };
 
@@ -150,7 +151,7 @@ public partial class KiotaService : IKiotaService
                 return OperationResult.Failure(refreshFromLock);
             }
 
-            if (GetAccessModifierToUse(language, accessModifier, data, out var accessModifierToUse,
+            if (GetAccessModifierToUse(languageToUse!, accessModifier, data, out var accessModifierToUse,
                     out var invalidAccessModifier))
             {
                 return OperationResult.Failure(invalidAccessModifier);
@@ -177,7 +178,7 @@ public partial class KiotaService : IKiotaService
         }
     }
 
-    private static bool GetAccessModifierToUse(string language, string accessModifier, KiotaLock data,
+    private static bool GetAccessModifierToUse(string languageCommand, string accessModifier, KiotaLock data,
         out string accessModifierToUse, out string invalidAccessModifier)
     {
         accessModifierToUse = "";
@@ -186,13 +187,15 @@ public partial class KiotaService : IKiotaService
         {
             accessModifierToUse = data.TypeAccessModifier;
         }
-        else
+        else if (languageCommand == "csharp")
         {
-            if (language == "csharp" && !_validCSharpAccessModifiers.Contains(accessModifier))
+            if (!_validCSharpAccessModifiers.Contains(accessModifier))
             {
                 invalidAccessModifier = "Invalid access modifier.";
                 return true;
             }
+
+            accessModifierToUse = accessModifier;
         }
 
         return false;

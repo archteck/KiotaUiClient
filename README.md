@@ -31,7 +31,7 @@ The application interface includes several fields that correspond to Kiota's com
 - **Namespace**: The namespace for the generated code
 - **Client Name**: The name of the generated client class
 - **Language**: The target programming language for code generation
-    - Supported languages: C#, Go, Java, PHP, Python, Ruby, Shell, Swift, TypeScript
+    - Supported languages: C#, Dart, Go, HTTP, Java, PHP, Python, Ruby, TypeScript (Swift and Shell/CLI were removed from Kiota in v1.28)
 
 - **Access Modifier**: The type access modifier (C# only)
     - Options: Public, Internal, Protected
