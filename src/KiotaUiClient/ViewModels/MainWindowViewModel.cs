@@ -126,7 +126,7 @@ public partial class MainWindowViewModel : ViewModelBase
     public bool IsDestinationValid => !HasDestinationValidationError;
     public bool IsInputValid => !HasUrlValidationError && !HasDestinationValidationError;
 
-    public ObservableCollection<string> Languages { get; } = new(["","C#", "Go", "Java", "Php", "Python", "Ruby",  "Shell", "Swift", "TypeScript"]);
+    public ObservableCollection<string> Languages { get; } = new(["", "C#", "Dart", "Go", "HTTP", "Java", "PHP", "Python", "Ruby", "TypeScript"]);
     public ObservableCollection<string> AccessModifiers { get; } = new(["","Public", "Internal", "Protected"]);
     public bool IsAccessModifierVisible => Language == "C#";
     public bool IsGeneratorButtonEnabled =>
