@@ -19,6 +19,8 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
+          # setup-dotnet resolves rollForward=latestMajor to the LTS channel, so pin the band explicitly
+          dotnet-version: '11.0.x'
           global-json-file: global.json
 
       - name: Restore
