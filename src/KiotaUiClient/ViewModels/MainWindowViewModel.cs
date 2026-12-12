@@ -110,11 +110,13 @@ public partial class MainWindowViewModel : ViewModelBase
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusText))]
+    [NotifyPropertyChangedFor(nameof(LogLines))]
     [NotifyPropertyChangedFor(nameof(HasStatusMessage))]
     private string _statusMessage = string.Empty;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusText))]
+    [NotifyPropertyChangedFor(nameof(LogLines))]
     [NotifyPropertyChangedFor(nameof(HasError))]
     private string _errorMessage = string.Empty;
 
@@ -172,6 +174,31 @@ public partial class MainWindowViewModel : ViewModelBase
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
     public bool HasStatusMessage => !string.IsNullOrWhiteSpace(StatusMessage);
     public string StatusText => BuildStatusText();
+
+    /// <summary>The log split into lines; lines from an error message are always shown as errors.</summary>
+    public IReadOnlyList<LogLine> LogLines
+    {
+        get
+        {
+            var lines = new List<LogLine>();
+            foreach (var line in SplitLines(StatusMessage))
+            {
+                lines.Add(new LogLine(line, LogLine.Classify(line)));
+            }
+
+            foreach (var line in SplitLines(ErrorMessage))
+            {
+                lines.Add(new LogLine(line, LogLineKind.Error));
+            }
+
+            return lines;
+        }
+    }
+
+    private static string[] SplitLines(string text)
+        => string.IsNullOrEmpty(text)
+            ? []
+            : text.Replace("\r", string.Empty, StringComparison.Ordinal).Split('\n');
     public string UrlValidationError => ValidateUrl();
     public bool HasUrlValidationError => !string.IsNullOrWhiteSpace(UrlValidationError);
     public string DestinationValidationError => ValidateDestinationFolder();
@@ -486,6 +513,57 @@ public partial class MainWindowViewModel : ViewModelBase
 
     [RelayCommand]
     private void SetTheme(string mode) => ThemeMode = mode;
+
+    [RelayCommand]
+    private async Task ChooseEndpoints()
+    {
+        if (HasUrlValidationError)
+        {
+            ErrorMessage = UrlValidationError;
+            return;
+        }
+
+        if (IsBusy)
+        {
+            return;
+        }
+
+        OperationResult<IReadOnlyList<EndpointNode>> result;
+        try
+        {
+            IsBusy = true;
+            ErrorMessage = string.Empty;
+            StatusMessage = "Reading paths from the OpenAPI description...";
+            result = await _kiotaService.ShowEndpointsAsync(Url);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Could not read the OpenAPI description: {ex.Message}";
+            return;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+
+        if (!result.IsSuccess || result.Value is null)
+        {
+            ErrorMessage = string.IsNullOrWhiteSpace(result.Details) ? result.Message : $"{result.Message}\n{result.Details}";
+            return;
+        }
+
+        StatusMessage = result.Message;
+        var patterns = await _uiService.PickEndpointsAsync(result.Value, SplitPatterns(IncludePathsText));
+        if (patterns is null)
+        {
+            return;
+        }
+
+        IncludePathsText = string.Join(Environment.NewLine, patterns);
+        StatusMessage = patterns.Count == 0
+            ? "All paths selected: no include filter."
+            : $"{patterns.Count} include pattern(s) set from the endpoint picker.";
+    }
 
     [RelayCommand]
     private async Task BrowseOpenApiFile()

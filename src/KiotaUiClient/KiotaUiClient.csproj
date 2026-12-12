@@ -3,6 +3,7 @@
         <OutputType>WinExe</OutputType>
         <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
         <ApplicationManifest>app.manifest</ApplicationManifest>
+        <ApplicationIcon>Assets\kiotaui.ico</ApplicationIcon>
         <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     </PropertyGroup>
 
@@ -12,10 +13,10 @@
         <Product>Kiota UI Client</Product>
         <!-- App versioning -->
         <!-- Set these to control the version shown in the app and used by the updater. -->
-        <Version>3.10.0</Version>
-        <AssemblyVersion>3.10.0.0</AssemblyVersion>
-        <FileVersion>3.10.0.0</FileVersion>
-        <InformationalVersion>3.10.0</InformationalVersion>
+        <Version>3.11.0</Version>
+        <AssemblyVersion>3.11.0.0</AssemblyVersion>
+        <FileVersion>3.11.0.0</FileVersion>
+        <InformationalVersion>3.11.0</InformationalVersion>
     </PropertyGroup>
 
     <ItemGroup>

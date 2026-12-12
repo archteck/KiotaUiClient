@@ -4,7 +4,7 @@
         xmlns:models="clr-namespace:KiotaUiClient.Core.Application.Models;assembly=KiotaUiClient.Core.Application"
         x:Class="KiotaUiClient.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
-        Icon="/Assets/avalonia-logo.ico"
+        Icon="/Assets/kiotaui.ico"
         Width="800" Height="780"
         MinWidth="800" MinHeight="780"
         WindowStartupLocation="CenterScreen"
@@ -39,6 +39,20 @@
             <Setter Property="Foreground" Value="{DynamicResource SubtleForegroundBrush}" />
             <Setter Property="FontSize" Value="11" />
             <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="SelectableTextBlock.LogLine">
+            <Setter Property="FontFamily" Value="Cascadia Code,Consolas,Monospace" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="SelectableTextBlock.LogLine.error">
+            <Setter Property="Foreground" Value="{DynamicResource ErrorForegroundBrush}" />
+        </Style>
+        <Style Selector="SelectableTextBlock.LogLine.warning">
+            <Setter Property="Foreground" Value="{DynamicResource WarningForegroundBrush}" />
+        </Style>
+        <Style Selector="SelectableTextBlock.LogLine.success">
+            <Setter Property="Foreground" Value="{DynamicResource SuccessForegroundBrush}" />
         </Style>
         <Style Selector="Button.Small">
             <Setter Property="Padding" Value="10,4" />
@@ -173,7 +187,12 @@
                     <Expander Header="Filter endpoints (optional)" HorizontalAlignment="Stretch" Margin="0,5,0,0">
                         <StackPanel Spacing="4">
                             <TextBlock Classes="Hint" Text="One pattern per line, e.g. /users/** or /orders/{id}#GET. Leave empty to generate everything." />
-                            <TextBlock Text="Include paths" FontSize="12" />
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Text="Include paths" FontSize="12" VerticalAlignment="Center" />
+                                <Button Grid.Column="1" Classes="Small" Content="Choose from the API..."
+                                        Command="{Binding ChooseEndpointsCommand}"
+                                        ToolTip.Tip="Read the paths with kiota show and tick the ones to generate" />
+                            </Grid>
                             <TextBox Text="{Binding IncludePathsText}" AcceptsReturn="True" MinHeight="60" PlaceholderText="/users/**" />
                             <TextBlock Text="Exclude paths" FontSize="12" />
                             <TextBox Text="{Binding ExcludePathsText}" AcceptsReturn="True" MinHeight="60" PlaceholderText="/admin/**" />
@@ -269,14 +288,18 @@
                 </Border>
 
                 <Border BorderBrush="{DynamicResource LogBorderBrush}" BorderThickness="1" CornerRadius="4" Background="{DynamicResource SystemControlBackgroundAltHighBrush}">
-                    <ScrollViewer x:Name="LogScrollViewer" VerticalScrollBarVisibility="Auto">
-                        <TextBox Text="{Binding StatusText}"
-                                 AcceptsReturn="True"
-                                 IsReadOnly="True"
-                                 TextWrapping="Wrap"
-                                 BorderThickness="0"
-                                 Background="Transparent"
-                                 FontFamily="Cascadia Code,Consolas,Monospace" />
+                    <ScrollViewer x:Name="LogScrollViewer" VerticalScrollBarVisibility="Auto" Padding="8,6">
+                        <ItemsControl ItemsSource="{Binding LogLines}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:LogLine">
+                                    <SelectableTextBlock Text="{Binding Text}"
+                                                         Classes="LogLine"
+                                                         Classes.error="{Binding IsError}"
+                                                         Classes.warning="{Binding IsWarning}"
+                                                         Classes.success="{Binding IsSuccess}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                     </ScrollViewer>
                 </Border>
             </DockPanel>

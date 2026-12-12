@@ -1,3 +1,4 @@
+using KiotaUiClient.Core.Application.Models;
 using KiotaUiClient.Core.Domain.Models;
 
 namespace KiotaUiClient.Core.Application.Interfaces;
@@ -52,6 +53,9 @@ public interface IKiotaService
         string destination,
         IReadOnlyList<string>? includePaths = null,
         IReadOnlyList<string>? excludePaths = null);
+
+    /// <summary>Runs <c>kiota show</c> and returns the API path tree.</summary>
+    Task<OperationResult<IReadOnlyList<EndpointNode>>> ShowEndpointsAsync(string url, CancellationToken ct = default);
 
     /// <summary>Returns the installed Kiota version, or null when Kiota is not installed.</summary>
     Task<string?> GetKiotaVersionAsync(CancellationToken ct = default);
