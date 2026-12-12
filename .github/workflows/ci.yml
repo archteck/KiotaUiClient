@@ -15,6 +15,9 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          # Shared code (AppKit) lives in a git submodule
+          submodules: true
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v6

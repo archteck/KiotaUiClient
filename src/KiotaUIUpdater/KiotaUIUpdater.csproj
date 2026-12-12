@@ -12,4 +12,7 @@
     <EventSourceSupport>false</EventSourceSupport>
     <PackageId>KiotaUIUpdater</PackageId>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\external\AppKit\src\ArchTeck.AppKit\ArchTeck.AppKit.csproj" />
+  </ItemGroup>
 </Project>

@@ -17,12 +17,13 @@ Download a Release for you OS (Windows/Mac/Linux) or build it yourself:
 
 Steps to build (requires the .NET 11 SDK):
 ```bash
-git clone https://github.com/archteck/KiotaUiClient.git
+git clone --recurse-submodules https://github.com/archteck/KiotaUiClient.git
 cd KiotaUiClient
 dotnet build
 dotnet test
 dotnet run --project src/KiotaUiClient
 ```
+The update code comes from [AppKit](https://github.com/archteck/AppKit), a git submodule in `external/AppKit`. In an existing clone run `git submodule update --init`.
 
 ## Usage
 The application interface includes several fields that correspond to Kiota's command-line options:
