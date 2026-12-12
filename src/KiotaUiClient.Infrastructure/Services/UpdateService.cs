@@ -1,135 +1,43 @@
-﻿using System.Diagnostics;
-using System.IO.Compression;
-using System.Net.Http.Headers;
-using System.Reflection;
-using System.Runtime.InteropServices;
-using System.Text.Json;
+﻿using ArchTeck.AppKit.Updates;
 using KiotaUiClient.Core.Application.Interfaces;
 using Microsoft.Extensions.Logging;
+using ReleaseInfo = KiotaUiClient.Core.Application.Interfaces.ReleaseInfo;
 
 namespace KiotaUiClient.Infrastructure.Services;
 
+/// <summary>App updates from GitHub releases, through the shared AppKit updater.</summary>
 public partial class UpdateService : IUpdateService
 {
-    private const string RepoOwner = "archteck";
-    private const string RepoName = "KiotaUiClient";
-    private readonly HttpClient _http;
+    private static readonly UpdateOptions s_options = new(
+        RepoOwner: "archteck",
+        RepoName: "KiotaUiClient",
+        AppName: "KiotaUiClient",
+        UpdaterName: "KiotaUIUpdater",
+        MainExecutableName: "KiotaUiClient");
+
+    private readonly GitHubReleaseUpdater _updater;
     private readonly ILogger<UpdateService> _logger;
-    private static readonly char[] _anyOf = ['-', '+'];
 
     public UpdateService(HttpClient http, ILogger<UpdateService> logger)
     {
-        _http = http;
+        _updater = new GitHubReleaseUpdater(s_options, http);
         _logger = logger;
-        if (_http.DefaultRequestHeaders.UserAgent.Count == 0)
-        {
-            _http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("KiotaUiClient", GetCurrentVersionString()));
-        }
-        if (!_http.DefaultRequestHeaders.Accept.Any(x => x.MediaType == "application/vnd.github+json"))
-        {
-            _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-        }
     }
 
-    public string GetCurrentVersionString()
-    {
-        var asm = Assembly.GetEntryAssembly() ?? Assembly.GetExecutingAssembly();
-        var infoAttr = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        if (!string.IsNullOrWhiteSpace(infoAttr))
-        {
-            return infoAttr;
-        }
-        var fileVer = asm.GetCustomAttribute<AssemblyFileVersionAttribute>()?.Version;
-        if (!string.IsNullOrWhiteSpace(fileVer))
-        {
-            return fileVer!;
-        }
-        try
-        {
-            var exePath = Process.GetCurrentProcess().MainModule?.FileName
-                          ?? Path.Combine(AppContext.BaseDirectory, AppDomain.CurrentDomain.FriendlyName);
-            if (!string.IsNullOrEmpty(exePath) && File.Exists(exePath))
-            {
-                var fvi = FileVersionInfo.GetVersionInfo(exePath);
-                if (!string.IsNullOrWhiteSpace(fvi.ProductVersion))
-                    return fvi.ProductVersion!;
-                if (!string.IsNullOrWhiteSpace(fvi.FileVersion))
-                    return fvi.FileVersion!;
-            }
-        }
-        catch
-        {
-            LogVersionMetadataReadFailed();
-        }
-        var ver = asm.GetName().Version;
-        return ver?.ToString() ?? "0.0.0";
-    }
-
-    private static string SanitizeSemVer(string v)
-    {
-        var idx = v.IndexOfAny(_anyOf);
-        return idx > 0 ? v[..idx] : v;
-    }
-
-    private Version GetCurrentVersion()
-    {
-        var s = GetCurrentVersionString();
-        s = SanitizeSemVer(s);
-        if (Version.TryParse(s, out var v)) return v;
-        return new Version(0, 0, 0);
-    }
+    public string GetCurrentVersionString() => AppVersion.CurrentString();
 
     public async Task<OperationResult<ReleaseInfo>> GetLatestReleaseAsync(CancellationToken ct = default)
     {
         try
         {
-            var url = $"https://api.github.com/repos/{RepoOwner}/{RepoName}/releases/latest";
-            using var resp = await _http.GetAsync(url, ct);
-            resp.EnsureSuccessStatusCode();
-            using var stream = await resp.Content.ReadAsStreamAsync(ct);
-            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-            var root = doc.RootElement;
-            var tag = root.GetProperty("tag_name").GetString() ?? "";
-            var name = root.GetProperty("name").GetString() ?? tag;
-            var version = ParseVersion(tag);
-
-            var assetName = "";
-            var assetUrl = "";
-            if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var a in assets.EnumerateArray())
-                {
-                    var aname = a.GetProperty("name").GetString() ?? "";
-                    var dl = a.GetProperty("browser_download_url").GetString() ?? "";
-                    if (IsAssetForCurrentPlatform(aname))
-                    {
-                        assetName = aname;
-                        assetUrl = dl;
-                        break;
-                    }
-                }
-                if (string.IsNullOrEmpty(assetUrl))
-                {
-                    foreach (var a in assets.EnumerateArray())
-                    {
-                        var aname = a.GetProperty("name").GetString() ?? "";
-                        var dl = a.GetProperty("browser_download_url").GetString() ?? "";
-                        if (aname.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-                        {
-                            assetName = aname;
-                            assetUrl = dl;
-                            break;
-                        }
-                    }
-                }
-            }
-
-            if (string.IsNullOrEmpty(assetUrl))
+            var latest = await _updater.GetLatestReleaseAsync(ct);
+            if (latest is null)
             {
                 return new OperationResult<ReleaseInfo>(false, default, "No suitable release asset found for your platform.");
             }
 
-            var release = new ReleaseInfo(tag, name, version, assetName, assetUrl);
+            var release = new ReleaseInfo(latest.TagName, latest.Name, latest.Version, latest.AssetName,
+                latest.AssetDownloadUrl);
             return new OperationResult<ReleaseInfo>(true, release, "Latest release retrieved successfully.");
         }
         catch (Exception ex)
@@ -139,62 +47,13 @@ public partial class UpdateService : IUpdateService
         }
     }
 
-    private static Version ParseVersion(string tag)
-    {
-        var t = tag.TrimStart('v', 'V');
-        if (Version.TryParse(t, out var v)) return v;
-        return new Version(0, 0, 0, 0);
-    }
-
-    private static bool IsAssetForCurrentPlatform(string assetName)
-    {
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-        {
-            return assetName.Contains("win", StringComparison.OrdinalIgnoreCase)
-                   && assetName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
-        }
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-        {
-            return (assetName.Contains("osx", StringComparison.OrdinalIgnoreCase) || assetName.Contains("mac", StringComparison.OrdinalIgnoreCase))
-                   && assetName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
-        }
-        return assetName.Contains("linux", StringComparison.OrdinalIgnoreCase)
-               && assetName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
-    }
-
-    public bool IsUpdateAvailable(Version latest) => latest > GetCurrentVersion();
-
-    private static string GetUpdatesRoot()
-    {
-        var basePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KiotaUiClient", "updates");
-        Directory.CreateDirectory(basePath);
-        return basePath;
-    }
+    public bool IsUpdateAvailable(Version latest) => GitHubReleaseUpdater.IsUpdateAvailable(latest);
 
     public async Task<OperationResult<string>> DownloadAssetAsync(string url, IProgress<double>? progress = null, CancellationToken ct = default)
     {
         try
         {
-            var updates = GetUpdatesRoot();
-            var file = Path.Combine(updates, Path.GetFileName(new Uri(url).AbsolutePath));
-            using var resp = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
-            resp.EnsureSuccessStatusCode();
-            var total = resp.Content.Headers.ContentLength ?? -1L;
-            await using var input = await resp.Content.ReadAsStreamAsync(ct);
-            await using var output = File.Create(file);
-            var buffer = new byte[81920];
-            long read = 0;
-            int n;
-            while ((n = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), ct)) > 0)
-            {
-                await output.WriteAsync(buffer.AsMemory(0, n), ct);
-                read += n;
-                if (total > 0 && progress is not null)
-                {
-                    progress.Report((double)read / total);
-                }
-            }
-
+            var file = await _updater.DownloadAssetAsync(url, progress, ct);
             return new OperationResult<string>(true, file, "Update package downloaded successfully.");
         }
         catch (Exception ex)
@@ -208,11 +67,7 @@ public partial class UpdateService : IUpdateService
     {
         try
         {
-            var parent = Path.GetDirectoryName(AppContext.BaseDirectory) ?? AppContext.BaseDirectory;
-            var target = Path.Combine(parent, versionLabel ?? DateTime.Now.ToString("yyyyMMddHHmmss", System.Globalization.CultureInfo.InvariantCulture));
-            Directory.CreateDirectory(target);
-            ZipFile.ExtractToDirectory(zipPath, target, overwriteFiles: true);
-            File.Delete(zipPath);
+            var target = GitHubReleaseUpdater.ExtractToNewFolder(zipPath, versionLabel);
             return new OperationResult<string>(true, target, "Update package extracted successfully.");
         }
         catch (Exception ex)
@@ -222,30 +77,18 @@ public partial class UpdateService : IUpdateService
         }
     }
 
-    private static string? FindAppUpdaterExecutable(string directory)
-    {
-        var baseName = "KiotaUIUpdater";
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-        {
-            var exe = Directory.EnumerateFiles(directory, baseName + ".exe", SearchOption.AllDirectories).FirstOrDefault();
-            if (exe != null) return exe;
-            return Directory.EnumerateFiles(directory, "*.exe", SearchOption.AllDirectories).FirstOrDefault();
-        }
-        var candidates = Directory.EnumerateFiles(directory, "*KiotaUIUpdater*", SearchOption.AllDirectories).ToList();
-        return candidates.FirstOrDefault();
-    }
-
     public OperationResult StartUpdaterAndExit(string extractedDir, Action? shutdownAction = null)
     {
         try
         {
-            var sourceExePath = FindAppUpdaterExecutable(extractedDir);
-            if (sourceExePath is null)
+            var launch = _updater.StartUpdater(extractedDir);
+            if (!launch.Started)
             {
-                return OperationResult.Failure("Updater executable was not found in extracted package.");
+                return OperationResult.Failure(launch.Message);
             }
 
-            return TryLaunchAndExit(extractedDir, shutdownAction);
+            shutdownAction?.Invoke();
+            return OperationResult.Success("Updater launched successfully.");
         }
         catch (Exception ex)
         {
@@ -254,52 +97,9 @@ public partial class UpdateService : IUpdateService
         }
     }
 
-    private OperationResult TryLaunchAndExit(string extractedDir, Action? shutdownAction = null)
-    {
-        try
-        {
-            var appDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            var currentExe = Process.GetCurrentProcess().MainModule?.FileName
-                             ?? Path.Combine(appDir, "KiotaUiClient.exe");
-            var updaterName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "KiotaUIUpdater.exe" : "KiotaUIUpdater";
-            var updaterSource = Path.Combine(extractedDir, updaterName);
-            var updaterTarget = Path.Combine(appDir, updaterName);
-            if (!File.Exists(updaterSource))
-            {
-                return OperationResult.Failure("Updater executable does not exist in extracted directory.");
-            }
-            File.Move(updaterSource, updaterTarget, overwrite: true);
-
-            var pid = Environment.ProcessId;
-            var psi = new ProcessStartInfo
-            {
-                FileName = updaterTarget,
-                WorkingDirectory = appDir,
-                UseShellExecute = true,
-                Arguments = $"\"{extractedDir}\" \"{appDir}\" \"{currentExe}\" {pid}"
-            };
-            Process.Start(psi);
-            shutdownAction?.Invoke();
-            return OperationResult.Success("Updater launched successfully.");
-        }
-        catch (Exception ex)
-        {
-            LogLaunchUpdaterFailed(ex, extractedDir);
-            return OperationResult.Failure("Failed to launch updater executable.", ex.Message);
-        }
-    }
-
-    [LoggerMessage(EventId = 2001, Level = LogLevel.Debug,
-        Message = "Failed to read version information from process/executable metadata.")]
-    private partial void LogVersionMetadataReadFailed();
-
     [LoggerMessage(EventId = 2002, Level = LogLevel.Error,
         Message = "Failed to start updater process from {ExtractedDir}")]
     private partial void LogStartUpdaterFailed(Exception ex, string extractedDir);
-
-    [LoggerMessage(EventId = 2003, Level = LogLevel.Error,
-        Message = "Failed to launch updater for extracted directory {ExtractedDir}")]
-    private partial void LogLaunchUpdaterFailed(Exception ex, string extractedDir);
 
     [LoggerMessage(EventId = 2004, Level = LogLevel.Error,
         Message = "Failed to query latest release metadata")]
