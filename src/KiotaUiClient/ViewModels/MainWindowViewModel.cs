@@ -1,11 +1,14 @@
 ﻿using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.IO;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KiotaUiClient.Core.Application.Interfaces;
+using KiotaUiClient.Core.Application.Models;
 
 namespace KiotaUiClient.ViewModels;
 
@@ -16,6 +19,17 @@ public partial class MainWindowViewModel : ViewModelBase
     private readonly ISettingsService _settingsService;
     private readonly IUiService _uiService;
     private CancellationTokenSource? _operationCancellationSource;
+    private bool _isApplyingProfile;
+
+    public const string RecentProfilesKey = "Kiota.RecentProfiles";
+    public const string ThemeKey = "App.Theme";
+    public const int MaxRecentProfiles = 10;
+
+    private static readonly HashSet<string> _commandPreviewInputs =
+    [
+        nameof(Url), nameof(Namespace), nameof(ClientName), nameof(Language), nameof(AccessModifier),
+        nameof(DestinationFolder), nameof(IncludePathsText), nameof(ExcludePathsText)
+    ];
 
     public MainWindowViewModel(
         IKiotaService kiotaService,
@@ -59,6 +73,31 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     private string _accessModifier = "";
 
+    // One pattern per line (or separated by commas), e.g. /users/** or /orders/{id}#GET
+    [ObservableProperty]
+    private string _includePathsText = string.Empty;
+
+    [ObservableProperty]
+    private string _excludePathsText = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasLockInfo))]
+    private string _lockInfo = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanOpenOutputFolder))]
+    private string _lastOutputFolder = string.Empty;
+
+    [ObservableProperty]
+    private GenerationProfile? _selectedRecentProfile;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(KiotaVersionText))]
+    private string _kiotaVersion = string.Empty;
+
+    [ObservableProperty]
+    private string _themeMode = "System";
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsGeneratorButtonEnabled))]
     [NotifyPropertyChangedFor(nameof(IsUpdateButtonEnabled))]
@@ -86,6 +125,7 @@ public partial class MainWindowViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(CanDownloadAppUpdate))]
     [NotifyPropertyChangedFor(nameof(IsLoading))]
     [NotifyPropertyChangedFor(nameof(CanCancelOperation))]
+    [NotifyPropertyChangedFor(nameof(CanOpenOutputFolder))]
     private bool _isBusy;
 
     [ObservableProperty]
@@ -97,6 +137,7 @@ public partial class MainWindowViewModel : ViewModelBase
     // App update related
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanDownloadAppUpdate))]
+    [NotifyPropertyChangedFor(nameof(UpdateBannerText))]
     private string _latestVersion = "";
 
     [ObservableProperty]
@@ -116,6 +157,18 @@ public partial class MainWindowViewModel : ViewModelBase
     public bool IsCanceling => IsBusy && IsCancellationRequested;
     public string CancelButtonText => IsCancellationRequested ? "Canceling..." : "Cancel Current Operation";
     public bool IsLoading => IsBusy || IsCheckingUpdate;
+    public bool HasLockInfo => !string.IsNullOrWhiteSpace(LockInfo);
+    public bool CanOpenOutputFolder => !IsBusy && Directory.Exists(LastOutputFolder);
+    public bool HasRecentProfiles => RecentProfiles.Count > 0;
+    public ObservableCollection<GenerationProfile> RecentProfiles { get; } = [];
+    public IReadOnlyList<string> ThemeModes { get; } = ["System", "Light", "Dark"];
+    public string AppVersion => _updateService.GetCurrentVersionString().Split('+')[0];
+    public string KiotaVersionText => string.IsNullOrWhiteSpace(KiotaVersion) ? "Kiota: not detected" : $"Kiota {KiotaVersion}";
+    public string UpdateBannerText => $"Version {LatestVersion} is available.";
+
+    public string CommandPreview => _kiotaService.BuildGenerateCommandPreview(
+        Url, Namespace, ClientName, Language, AccessModifier, DestinationFolder,
+        SplitPatterns(IncludePathsText), SplitPatterns(ExcludePathsText));
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
     public bool HasStatusMessage => !string.IsNullOrWhiteSpace(StatusMessage);
     public string StatusText => BuildStatusText();
@@ -137,6 +190,302 @@ public partial class MainWindowViewModel : ViewModelBase
 
     public bool IsRefreshButtonEnabled =>
         !IsBusy && IsDestinationValid;
+
+    /// <summary>Loads persisted state (recent profiles, theme) and checks Kiota and app versions in the background.</summary>
+    public async Task InitializeAsync()
+    {
+        try
+        {
+            var theme = await _settingsService.GetStringAsync(ThemeKey);
+            if (!string.IsNullOrWhiteSpace(theme) && ThemeModes.Contains(theme))
+            {
+                ThemeMode = theme;
+            }
+
+            _uiService.ApplyTheme(ThemeMode);
+            await LoadRecentProfilesAsync();
+        }
+        catch (Exception)
+        {
+            // Persisted state is a convenience; never block startup on it.
+        }
+
+        await RefreshKiotaVersionAsync();
+        await CheckForAppUpdateQuietlyAsync();
+    }
+
+    partial void OnThemeModeChanged(string value)
+    {
+        _uiService.ApplyTheme(value);
+        _ = PersistThemeAsync(value);
+    }
+
+    private async Task PersistThemeAsync(string value)
+    {
+        try
+        {
+            await _settingsService.SetStringAsync(ThemeKey, value);
+        }
+        catch (Exception)
+        {
+            // Theme still applies for this session.
+        }
+    }
+
+    partial void OnSelectedRecentProfileChanged(GenerationProfile? value)
+    {
+        if (value is not null)
+        {
+            ApplyProfile(value);
+        }
+    }
+
+    partial void OnDestinationFolderChanged(string value)
+    {
+        _ = LoadLockInfoAsync(value);
+    }
+
+    protected override void OnPropertyChanged(PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.PropertyName is not null && _commandPreviewInputs.Contains(e.PropertyName))
+        {
+            base.OnPropertyChanged(new PropertyChangedEventArgs(nameof(CommandPreview)));
+        }
+    }
+
+    public void ApplyProfile(GenerationProfile profile)
+    {
+        _isApplyingProfile = true;
+        try
+        {
+            IsFileMode = profile.IsFileMode;
+            Url = profile.Url;
+            Namespace = profile.Namespace;
+            ClientName = profile.ClientName;
+            Language = Languages.Contains(profile.Language) ? profile.Language : string.Empty;
+            AccessModifier = AccessModifiers.Contains(profile.AccessModifier) ? profile.AccessModifier : string.Empty;
+            IncludePathsText = string.Join(Environment.NewLine, profile.IncludePaths);
+            ExcludePathsText = string.Join(Environment.NewLine, profile.ExcludePaths);
+            DestinationFolder = profile.DestinationFolder;
+        }
+        finally
+        {
+            _isApplyingProfile = false;
+        }
+    }
+
+    public GenerationProfile CaptureProfile() => new()
+    {
+        Url = Url,
+        IsFileMode = IsFileMode,
+        Namespace = Namespace,
+        ClientName = ClientName,
+        Language = Language,
+        AccessModifier = AccessModifier,
+        DestinationFolder = DestinationFolder,
+        IncludePaths = SplitPatterns(IncludePathsText),
+        ExcludePaths = SplitPatterns(ExcludePathsText),
+        LastUsed = DateTimeOffset.Now
+    };
+
+    private async Task LoadRecentProfilesAsync()
+    {
+        var json = await _settingsService.GetStringAsync(RecentProfilesKey);
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return;
+        }
+
+        var profiles = JsonSerializer.Deserialize<List<GenerationProfile>>(json) ?? [];
+        RecentProfiles.Clear();
+        foreach (var profile in profiles.OrderByDescending(p => p.LastUsed).Take(MaxRecentProfiles))
+        {
+            RecentProfiles.Add(profile);
+        }
+
+        OnPropertyChanged(nameof(HasRecentProfiles));
+    }
+
+    private async Task RememberProfileAsync(GenerationProfile profile)
+    {
+        var existing = RecentProfiles.FirstOrDefault(p => p.IsSameTarget(profile));
+        if (existing is not null)
+        {
+            RecentProfiles.Remove(existing);
+        }
+
+        RecentProfiles.Insert(0, profile);
+        while (RecentProfiles.Count > MaxRecentProfiles)
+        {
+            RecentProfiles.RemoveAt(RecentProfiles.Count - 1);
+        }
+
+        OnPropertyChanged(nameof(HasRecentProfiles));
+
+        try
+        {
+            await _settingsService.SetStringAsync(RecentProfilesKey, JsonSerializer.Serialize(RecentProfiles.ToList()));
+        }
+        catch (Exception)
+        {
+            // Not critical: the profile stays in memory for this session.
+        }
+    }
+
+    [RelayCommand]
+    private async Task ForgetRecentProfiles()
+    {
+        RecentProfiles.Clear();
+        SelectedRecentProfile = null;
+        OnPropertyChanged(nameof(HasRecentProfiles));
+        await _settingsService.SetStringAsync(RecentProfilesKey, "[]");
+    }
+
+    public async Task LoadLockInfoAsync(string folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+        {
+            LockInfo = string.Empty;
+            return;
+        }
+
+        var lockFile = await _kiotaService.ReadLockAsync(folder);
+        if (!string.Equals(folder, DestinationFolder, StringComparison.Ordinal))
+        {
+            // The destination changed while the file was being read.
+            return;
+        }
+
+        if (lockFile is null)
+        {
+            LockInfo = string.Empty;
+            return;
+        }
+
+        var languageLabel = _kiotaService.GetLanguageLabel(lockFile.Language) ?? lockFile.Language;
+        LockInfo = $"Existing client found (kiota-lock.json): {lockFile.ClientClassName} · {languageLabel} · " +
+                   $"{lockFile.DescriptionLocation}. Update and Refresh will use it.";
+
+        if (_isApplyingProfile)
+        {
+            return;
+        }
+
+        // Fill only what the user has not typed, so nothing they entered is overwritten.
+        if (string.IsNullOrWhiteSpace(Url))
+        {
+            IsFileMode = !Uri.TryCreate(lockFile.DescriptionLocation, UriKind.Absolute, out var uri)
+                         || uri.Scheme is not ("http" or "https");
+            Url = lockFile.DescriptionLocation;
+        }
+
+        if (string.IsNullOrWhiteSpace(Namespace))
+        {
+            Namespace = lockFile.ClientNamespaceName;
+        }
+
+        if (string.IsNullOrWhiteSpace(ClientName))
+        {
+            ClientName = lockFile.ClientClassName;
+        }
+
+        if (string.IsNullOrWhiteSpace(Language) && Languages.Contains(languageLabel))
+        {
+            Language = languageLabel;
+        }
+
+        if (Language == "C#" && string.IsNullOrWhiteSpace(AccessModifier) &&
+            AccessModifiers.Contains(lockFile.TypeAccessModifier))
+        {
+            AccessModifier = lockFile.TypeAccessModifier;
+        }
+
+        if (string.IsNullOrWhiteSpace(IncludePathsText) && lockFile.IncludePatterns.Count > 0)
+        {
+            IncludePathsText = string.Join(Environment.NewLine, lockFile.IncludePatterns);
+        }
+
+        if (string.IsNullOrWhiteSpace(ExcludePathsText) && lockFile.ExcludePatterns.Count > 0)
+        {
+            ExcludePathsText = string.Join(Environment.NewLine, lockFile.ExcludePatterns);
+        }
+    }
+
+    private async Task RefreshKiotaVersionAsync()
+    {
+        try
+        {
+            KiotaVersion = await _kiotaService.GetKiotaVersionAsync() ?? string.Empty;
+        }
+        catch (Exception)
+        {
+            KiotaVersion = string.Empty;
+        }
+    }
+
+    private async Task CheckForAppUpdateQuietlyAsync()
+    {
+        try
+        {
+            var latestResult = await _updateService.GetLatestReleaseAsync();
+            if (latestResult is { IsSuccess: true, Value: not null })
+            {
+                LatestVersion = latestResult.Value.TagName;
+                IsUpdateAvailable = _updateService.IsUpdateAvailable(latestResult.Value.Version);
+            }
+        }
+        catch (Exception)
+        {
+            // Offline or rate limited: the user can still check from the Help menu.
+        }
+    }
+
+    public static IReadOnlyList<string> SplitPatterns(string text)
+        => string.IsNullOrWhiteSpace(text)
+            ? []
+            : text.Split(['\r', '\n', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>Handles a file or folder dropped on the window.</summary>
+    public void HandleDroppedPath(string path)
+    {
+        if (Directory.Exists(path))
+        {
+            DestinationFolder = path;
+            return;
+        }
+
+        if (File.Exists(path))
+        {
+            IsFileMode = true;
+            Url = path;
+        }
+    }
+
+    [RelayCommand]
+    private async Task OpenOutputFolder()
+    {
+        if (!await _uiService.OpenFolderInFileManagerAsync(LastOutputFolder))
+        {
+            ErrorMessage = $"Could not open folder: {LastOutputFolder}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task CopyCommand() => await _uiService.CopyToClipboardAsync(CommandPreview);
+
+    [RelayCommand]
+    private async Task CopyLog() => await _uiService.CopyToClipboardAsync(StatusText);
+
+    [RelayCommand]
+    private void ClearLog()
+    {
+        StatusMessage = string.Empty;
+        ErrorMessage = string.Empty;
+    }
+
+    [RelayCommand]
+    private void SetTheme(string mode) => ThemeMode = mode;
 
     [RelayCommand]
     private async Task BrowseOpenApiFile()
@@ -167,8 +516,14 @@ public partial class MainWindowViewModel : ViewModelBase
             return;
         }
 
-        await RunBusyOperationAsync("Generating client...", ct =>
-            _kiotaService.GenerateClient(Url, Namespace, ClientName, Language, AccessModifier, DestinationFolder, clean: false, ct));
+        var profile = CaptureProfile();
+        var succeeded = await RunBusyOperationAsync("Generating client...", ct =>
+            _kiotaService.GenerateClient(Url, Namespace, ClientName, Language, AccessModifier, DestinationFolder,
+                clean: false, profile.IncludePaths, profile.ExcludePaths, ct));
+        if (succeeded)
+        {
+            await RememberProfileAsync(profile);
+        }
     }
 
     [RelayCommand]
@@ -330,11 +685,11 @@ public partial class MainWindowViewModel : ViewModelBase
         }
     }
 
-    private async Task RunBusyOperationAsync(string pendingStatus, Func<CancellationToken, Task<OperationResult>> operation)
+    private async Task<bool> RunBusyOperationAsync(string pendingStatus, Func<CancellationToken, Task<OperationResult>> operation)
     {
         if (IsBusy)
         {
-            return;
+            return false;
         }
 
         using var cts = new CancellationTokenSource();
@@ -348,15 +703,24 @@ public partial class MainWindowViewModel : ViewModelBase
             StatusMessage = pendingStatus;
             var result = await operation(cts.Token);
             SetResultState(result);
+            if (result.IsSuccess)
+            {
+                LastOutputFolder = DestinationFolder;
+                _ = LoadLockInfoAsync(DestinationFolder);
+            }
+
+            return result.IsSuccess;
         }
         catch (OperationCanceledException)
         {
             ErrorMessage = string.Empty;
             StatusMessage = "Operation canceled.";
+            return false;
         }
         catch (Exception ex)
         {
             ErrorMessage = ex.Message;
+            return false;
         }
         finally
         {

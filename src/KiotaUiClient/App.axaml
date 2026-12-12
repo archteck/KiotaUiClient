@@ -2,12 +2,37 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="KiotaUiClient.App"
              xmlns:local="using:KiotaUiClient"
-             RequestedThemeVariant="Dark">
+             RequestedThemeVariant="Default">
 
     <Application.DataTemplates>
         <local:ViewLocator/>
     </Application.DataTemplates>
-  
+
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="ErrorBackgroundBrush" Color="#FFFDECEC" />
+                    <SolidColorBrush x:Key="ErrorBorderBrush" Color="#FFD32F2F" />
+                    <SolidColorBrush x:Key="ErrorForegroundBrush" Color="#FFB71C1C" />
+                    <SolidColorBrush x:Key="InfoBackgroundBrush" Color="#FFE8F1FB" />
+                    <SolidColorBrush x:Key="InfoBorderBrush" Color="#FF4A8BD6" />
+                    <SolidColorBrush x:Key="SubtleForegroundBrush" Color="#FF5F6368" />
+                    <SolidColorBrush x:Key="LogBorderBrush" Color="#FFC8C8C8" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="ErrorBackgroundBrush" Color="#33FF5F6D" />
+                    <SolidColorBrush x:Key="ErrorBorderBrush" Color="#FFFF5F6D" />
+                    <SolidColorBrush x:Key="ErrorForegroundBrush" Color="#FFFFCDD2" />
+                    <SolidColorBrush x:Key="InfoBackgroundBrush" Color="#2A4A8BD6" />
+                    <SolidColorBrush x:Key="InfoBorderBrush" Color="#FF6FA8EC" />
+                    <SolidColorBrush x:Key="SubtleForegroundBrush" Color="#FFA8ADB4" />
+                    <SolidColorBrush x:Key="LogBorderBrush" Color="#FF555555" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+        </ResourceDictionary>
+    </Application.Resources>
+
     <Application.Styles>
         <FluentTheme/>
     </Application.Styles>

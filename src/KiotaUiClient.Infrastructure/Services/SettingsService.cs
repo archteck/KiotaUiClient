@@ -48,4 +48,27 @@ public class SettingsService : ISettingsService
 
         await ctx.SaveChangesAsync();
     }
+
+    public async Task<string?> GetStringAsync(string key)
+    {
+        await using var ctx = await _dbFactory.CreateDbContextAsync();
+        var entry = await ctx.AppSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == key);
+        return entry?.Value;
+    }
+
+    public async Task SetStringAsync(string key, string value)
+    {
+        await using var ctx = await _dbFactory.CreateDbContextAsync();
+        var entry = await ctx.AppSettings.FirstOrDefaultAsync(s => s.Key == key);
+        if (entry is null)
+        {
+            ctx.AppSettings.Add(new AppSetting { Key = key, Value = value });
+        }
+        else
+        {
+            entry.Value = value;
+        }
+
+        await ctx.SaveChangesAsync();
+    }
 }

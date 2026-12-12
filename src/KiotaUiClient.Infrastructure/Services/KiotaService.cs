@@ -46,6 +46,8 @@ public partial class KiotaService : IKiotaService
         string accessModifier,
         string destination,
         bool clean,
+        IReadOnlyList<string>? includePaths = null,
+        IReadOnlyList<string>? excludePaths = null,
         CancellationToken ct = default)
     {
         // Validate language
@@ -57,7 +59,8 @@ public partial class KiotaService : IKiotaService
             !_validCSharpAccessModifiers.Contains(accessModifier))
             return OperationResult.Failure("Invalid access modifier.");
 
-        return await GenerateKiotaClient(url, ns, clientName, languageCommand, accessModifier, destination, clean, ct);
+        return await GenerateKiotaClient(url, ns, clientName, languageCommand, accessModifier, destination, clean,
+            includePaths, excludePaths, ct);
     }
 
     public async Task<OperationResult> GenerateKiotaClient(
@@ -68,6 +71,8 @@ public partial class KiotaService : IKiotaService
         string accessModifier,
         string destination,
         bool clean,
+        IReadOnlyList<string>? includePaths = null,
+        IReadOnlyList<string>? excludePaths = null,
         CancellationToken ct = default)
     {
         try
@@ -76,15 +81,8 @@ public partial class KiotaService : IKiotaService
 
             destination = NormalizePath(destination);
 
-            // Build arguments
-            var arguments = BuildGenerateArguments(url, ns, clientName, language, destination, clean);
-
-            // Add access modifier for C# if provided
-            if (language == "csharp" && !string.IsNullOrEmpty(accessModifier))
-            {
-                arguments.Add("--tam");
-                arguments.Add(accessModifier);
-            }
+            var arguments = BuildGenerateArguments(url, ns, clientName, language, accessModifier, destination, clean,
+                includePaths, excludePaths);
 
             return await RunCommandAndFormatResult("kiota", ct, arguments.ToArray());
         }
@@ -165,6 +163,8 @@ public partial class KiotaService : IKiotaService
                 accessModifierToUse,
                 destination,
                 true,
+                data.IncludePatterns,
+                data.ExcludePatterns,
                 ct);
         }
         catch (OperationCanceledException)
@@ -274,28 +274,175 @@ public partial class KiotaService : IKiotaService
         return OperationResult.Failure($"Command '{command}' failed.", details, result.ExitCode);
     }
 
+    public async Task<KiotaLock?> ReadLockAsync(string destination, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(destination))
+        {
+            return null;
+        }
+
+        var lockPath = Path.Combine(destination, "kiota-lock.json");
+        if (!File.Exists(lockPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            var json = await File.ReadAllTextAsync(lockPath, ct);
+            var data = JsonSerializer.Deserialize<KiotaLock>(json);
+            return data is null || string.IsNullOrWhiteSpace(data.DescriptionLocation) ? null : data;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    public string? GetLanguageLabel(string lockLanguage)
+    {
+        if (string.IsNullOrWhiteSpace(lockLanguage))
+        {
+            return null;
+        }
+
+        var command = lockLanguage.ToLowerInvariant();
+        foreach (var (label, value) in _languageCommands)
+        {
+            if (value == command)
+            {
+                return label;
+            }
+        }
+
+        return null;
+    }
+
+    public string BuildGenerateCommandPreview(
+        string url,
+        string ns,
+        string clientName,
+        string language,
+        string accessModifier,
+        string destination,
+        IReadOnlyList<string>? includePaths = null,
+        IReadOnlyList<string>? excludePaths = null)
+    {
+        var languageCommand = _languageCommands.TryGetValue(language, out var mapped) ? mapped : "<language>";
+        var arguments = BuildGenerateArguments(
+            string.IsNullOrWhiteSpace(url) ? "<openapi>" : url,
+            ns,
+            clientName,
+            languageCommand,
+            accessModifier,
+            string.IsNullOrWhiteSpace(destination) ? "<output>" : destination,
+            clean: false,
+            includePaths,
+            excludePaths);
+        return "kiota " + string.Join(' ', arguments.Select(QuoteArgument));
+    }
+
+    public async Task<string?> GetKiotaVersionAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            var result = await _processRunner.ExecuteAsync("kiota", ct, "--version");
+            if (!result.IsSuccess || string.IsNullOrWhiteSpace(result.StdOut))
+            {
+                return null;
+            }
+
+            // Output looks like "1.29.0+abcdef"; keep only the version.
+            var version = result.StdOut.Trim().Split('\n')[0].Trim();
+            var plus = version.IndexOf('+', StringComparison.Ordinal);
+            return plus > 0 ? version[..plus] : version;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return null;
+        }
+    }
+
+    private static string QuoteArgument(string argument)
+    {
+        if (argument.Length > 0 && !argument.Any(c => char.IsWhiteSpace(c) || c is '"' or '\'' or '*' or '{' or '}'))
+        {
+            return argument;
+        }
+
+        return OperatingSystem.IsWindows()
+            ? "\"" + argument.Replace("\"", "\\\"", StringComparison.Ordinal) + "\""
+            : "'" + argument.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
+    }
+
     private static List<string> BuildGenerateArguments(
         string url,
         string ns,
         string clientName,
         string languageCommand,
+        string accessModifier,
         string destination,
-        bool clean)
+        bool clean,
+        IReadOnlyList<string>? includePaths,
+        IReadOnlyList<string>? excludePaths)
     {
         var arguments = new List<string>
         {
             "generate",
-            "-d", url,
-            "-n", ns,
-            "-c", clientName,
-            "-l", languageCommand,
-            "-o", destination,
-            "--cc"
+            "-d", url
         };
+
+        // Leave namespace and class name out when empty so Kiota uses its defaults (ApiSdk / ApiClient).
+        if (!string.IsNullOrWhiteSpace(ns))
+        {
+            arguments.Add("-n");
+            arguments.Add(ns);
+        }
+
+        if (!string.IsNullOrWhiteSpace(clientName))
+        {
+            arguments.Add("-c");
+            arguments.Add(clientName);
+        }
+
+        arguments.AddRange(["-l", languageCommand, "-o", destination, "--cc"]);
 
         if (clean)
         {
             arguments.Add("--clean-output");
+        }
+
+        // Access modifier only applies to C#.
+        if (languageCommand == "csharp" && !string.IsNullOrEmpty(accessModifier))
+        {
+            arguments.Add("--tam");
+            arguments.Add(accessModifier);
+        }
+
+        foreach (var path in includePaths ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                arguments.Add("--include-path");
+                arguments.Add(path.Trim());
+            }
+        }
+
+        foreach (var path in excludePaths ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                arguments.Add("--exclude-path");
+                arguments.Add(path.Trim());
+            }
         }
 
         return arguments;
