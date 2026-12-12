@@ -332,6 +332,54 @@ public sealed class MainWindowViewModelTests
         Assert.Empty(MainWindowViewModel.SplitPatterns("   "));
     }
 
+    [Fact]
+    public async Task ChooseEndpointsWritesPickedPatterns()
+    {
+        var tree = new List<EndpointNode> { new("pets", "/pets") };
+        var services = new TestServices
+        {
+            Kiota = { ShowResult = new OperationResult<IReadOnlyList<EndpointNode>>(true, tree, "1 path") },
+            Ui = { PickerResult = ["/pets", "/pets/**"] }
+        };
+        var vm = CreateViewModel(services);
+        vm.Url = "https://example.com/openapi.json";
+        vm.IncludePathsText = "/old";
+
+        await vm.ChooseEndpointsCommand.ExecuteAsync(null);
+
+        Assert.Equal(["/old"], services.Ui.PickerReceivedPatterns);
+        Assert.Equal($"/pets{Environment.NewLine}/pets/**", vm.IncludePathsText);
+        Assert.False(vm.HasError);
+    }
+
+    [Fact]
+    public async Task ChooseEndpointsShowsKiotaError()
+    {
+        var services = new TestServices
+        {
+            Kiota = { ShowResult = new OperationResult<IReadOnlyList<EndpointNode>>(false, null, "kiota failed", "bad spec") }
+        };
+        var vm = CreateViewModel(services);
+        vm.Url = "https://example.com/openapi.json";
+
+        await vm.ChooseEndpointsCommand.ExecuteAsync(null);
+
+        Assert.Contains("bad spec", vm.ErrorMessage);
+        Assert.False(vm.IsBusy);
+    }
+
+    [Fact]
+    public void LogLinesAreClassified()
+    {
+        var vm = CreateViewModel(new TestServices());
+        vm.StatusMessage = "info line\nwarn: something\nGeneration completed successfully";
+        vm.ErrorMessage = "boom";
+
+        Assert.Equal(
+            [LogLineKind.Info, LogLineKind.Warning, LogLineKind.Success, LogLineKind.Error],
+            vm.LogLines.Select(l => l.Kind));
+    }
+
     private static MainWindowViewModel CreateViewModel(TestServices services)
     {
         return new MainWindowViewModel(services.Kiota, services.Update, services.Settings, services.Ui);
@@ -426,6 +474,12 @@ public sealed class MainWindowViewModelTests
             => $"kiota generate -d {url}";
 
         public Task<string?> GetKiotaVersionAsync(CancellationToken ct = default) => Task.FromResult<string?>("1.0.0");
+
+        public OperationResult<IReadOnlyList<EndpointNode>> ShowResult { get; set; } =
+            new(false, null, "not configured");
+
+        public Task<OperationResult<IReadOnlyList<EndpointNode>>> ShowEndpointsAsync(string url, CancellationToken ct = default)
+            => Task.FromResult(ShowResult);
 
         public Task<OperationResult> UpdateClient(string destination, CancellationToken ct = default)
         {
@@ -549,5 +603,15 @@ public sealed class MainWindowViewModelTests
         }
 
         public void ApplyTheme(string themeMode) => LastTheme = themeMode;
+
+        public IReadOnlyList<string>? PickerResult { get; set; }
+        public IReadOnlyList<string>? PickerReceivedPatterns { get; private set; }
+
+        public Task<IReadOnlyList<string>?> PickEndpointsAsync(IReadOnlyList<EndpointNode> tree,
+            IReadOnlyList<string> currentPatterns)
+        {
+            PickerReceivedPatterns = currentPatterns;
+            return Task.FromResult(PickerResult);
+        }
     }
 }

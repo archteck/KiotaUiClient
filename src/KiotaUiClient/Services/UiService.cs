@@ -5,6 +5,9 @@ using Avalonia.Input.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using KiotaUiClient.Core.Application.Interfaces;
+using KiotaUiClient.Core.Application.Models;
+using KiotaUiClient.ViewModels;
+using KiotaUiClient.Views;
 
 namespace KiotaUiClient.Services;
 
@@ -65,6 +68,21 @@ public class UiService : IUiService
         {
             await clipboard.SetTextAsync(text);
         }
+    }
+
+    public async Task<IReadOnlyList<string>?> PickEndpointsAsync(IReadOnlyList<EndpointNode> tree,
+        IReadOnlyList<string> currentPatterns)
+    {
+        var owner = GetMainWindow();
+        if (owner is null)
+        {
+            return null;
+        }
+
+        var vm = new EndpointPickerViewModel(tree, currentPatterns);
+        var window = new EndpointPickerWindow { DataContext = vm };
+        var accepted = await window.ShowDialog<bool>(owner);
+        return accepted ? vm.BuildIncludePatterns() : null;
     }
 
     public void ApplyTheme(string themeMode)

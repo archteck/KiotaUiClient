@@ -1,5 +1,6 @@
 ﻿using System.Text.Json;
 using KiotaUiClient.Core.Application.Interfaces;
+using KiotaUiClient.Core.Application.Models;
 using KiotaUiClient.Core.Domain.Models;
 using Microsoft.Extensions.Logging;
 
@@ -344,6 +345,25 @@ public partial class KiotaService : IKiotaService
             includePaths,
             excludePaths);
         return "kiota " + string.Join(' ', arguments.Select(QuoteArgument));
+    }
+
+    public async Task<OperationResult<IReadOnlyList<EndpointNode>>> ShowEndpointsAsync(string url,
+        CancellationToken ct = default)
+    {
+        await EnsureKiotaInstalled(ct);
+        var result = await _processRunner.ExecuteAsync("kiota", ct, "show", "-d", url, "--log-level", "None");
+        if (!result.IsSuccess)
+        {
+            var failure = BuildFailureResult($"kiota show -d {url}", result);
+            return new OperationResult<IReadOnlyList<EndpointNode>>(false, null, failure.Message, failure.Details,
+                result.ExitCode);
+        }
+
+        var tree = KiotaShowParser.Parse(result.StdOut);
+        return tree.Count == 0
+            ? new OperationResult<IReadOnlyList<EndpointNode>>(false, null, "No paths found in the OpenAPI description.",
+                result.StdOut.Trim())
+            : new OperationResult<IReadOnlyList<EndpointNode>>(true, tree, $"{tree.Count} top-level paths found.");
     }
 
     public async Task<string?> GetKiotaVersionAsync(CancellationToken ct = default)

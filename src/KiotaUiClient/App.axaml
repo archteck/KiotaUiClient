@@ -19,6 +19,8 @@
                     <SolidColorBrush x:Key="InfoBorderBrush" Color="#FF4A8BD6" />
                     <SolidColorBrush x:Key="SubtleForegroundBrush" Color="#FF5F6368" />
                     <SolidColorBrush x:Key="LogBorderBrush" Color="#FFC8C8C8" />
+                    <SolidColorBrush x:Key="WarningForegroundBrush" Color="#FF9A6700" />
+                    <SolidColorBrush x:Key="SuccessForegroundBrush" Color="#FF1B7F3B" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush x:Key="ErrorBackgroundBrush" Color="#33FF5F6D" />
@@ -28,6 +30,8 @@
                     <SolidColorBrush x:Key="InfoBorderBrush" Color="#FF6FA8EC" />
                     <SolidColorBrush x:Key="SubtleForegroundBrush" Color="#FFA8ADB4" />
                     <SolidColorBrush x:Key="LogBorderBrush" Color="#FF555555" />
+                    <SolidColorBrush x:Key="WarningForegroundBrush" Color="#FFF2C14E" />
+                    <SolidColorBrush x:Key="SuccessForegroundBrush" Color="#FF6FD394" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>
