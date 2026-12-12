@@ -1,4 +1,6 @@
 using KiotaUiClient.Core.Application.Interfaces;
+using KiotaUiClient.Core.Application.Models;
+using KiotaUiClient.Core.Domain.Models;
 using KiotaUiClient.ViewModels;
 using Xunit;
 
@@ -175,6 +177,161 @@ public sealed class MainWindowViewModelTests
         Assert.True(services.Kiota.RefreshClientCancellationObserved);
     }
 
+    [Fact]
+    public async Task SuccessfulGenerateRemembersProfileAndPassesIncludePaths()
+    {
+        var services = new TestServices();
+        var vm = CreateViewModel(services);
+        vm.Url = "https://example.com/openapi.json";
+        vm.ClientName = "PetsClient";
+        vm.Language = "C#";
+        vm.IncludePathsText = "/pets/**\n/stores/{id}#GET";
+        vm.DestinationFolder = CreateTempDirectory();
+
+        await vm.GenerateClientCommand.ExecuteAsync(null);
+
+        Assert.Equal(["/pets/**", "/stores/{id}#GET"], services.Kiota.LastIncludePaths);
+        var profile = Assert.Single(vm.RecentProfiles);
+        Assert.Equal("PetsClient", profile.ClientName);
+        Assert.True(vm.HasRecentProfiles);
+        Assert.True(vm.CanOpenOutputFolder);
+        Assert.Contains("PetsClient", services.Settings.Strings[MainWindowViewModel.RecentProfilesKey]);
+    }
+
+    [Fact]
+    public async Task FailedGenerateDoesNotRememberProfile()
+    {
+        var services = new TestServices { Kiota = { GenerateClientResult = OperationResult.Failure("boom") } };
+        var vm = CreateViewModel(services);
+        vm.Url = "https://example.com/openapi.json";
+        vm.DestinationFolder = CreateTempDirectory();
+
+        await vm.GenerateClientCommand.ExecuteAsync(null);
+
+        Assert.Empty(vm.RecentProfiles);
+        Assert.False(vm.CanOpenOutputFolder);
+    }
+
+    [Fact]
+    public async Task InitializeLoadsRecentProfilesAndTheme()
+    {
+        var services = new TestServices();
+        var first = CreateViewModel(services);
+        first.Url = "https://example.com/a.json";
+        first.ClientName = "AClient";
+        first.Language = "Go";
+        first.DestinationFolder = CreateTempDirectory();
+        await first.GenerateClientCommand.ExecuteAsync(null);
+        services.Settings.Strings[MainWindowViewModel.ThemeKey] = "Light";
+
+        var vm = CreateViewModel(services);
+        await vm.InitializeAsync();
+
+        var profile = Assert.Single(vm.RecentProfiles);
+        Assert.Equal("AClient", profile.ClientName);
+        Assert.Equal("Light", vm.ThemeMode);
+        Assert.Equal("Light", services.Ui.LastTheme);
+        Assert.Equal("Kiota 1.0.0", vm.KiotaVersionText);
+    }
+
+    [Fact]
+    public void SelectingRecentProfileFillsForm()
+    {
+        var services = new TestServices();
+        var vm = CreateViewModel(services);
+        var folder = CreateTempDirectory();
+        var profile = new GenerationProfile
+        {
+            Url = "https://example.com/openapi.json",
+            Namespace = "My.Ns",
+            ClientName = "MyClient",
+            Language = "C#",
+            AccessModifier = "Internal",
+            DestinationFolder = folder,
+            ExcludePaths = ["/admin/**"]
+        };
+
+        vm.SelectedRecentProfile = profile;
+
+        Assert.Equal("https://example.com/openapi.json", vm.Url);
+        Assert.Equal("My.Ns", vm.Namespace);
+        Assert.Equal("MyClient", vm.ClientName);
+        Assert.Equal("C#", vm.Language);
+        Assert.Equal("Internal", vm.AccessModifier);
+        Assert.Equal(folder, vm.DestinationFolder);
+        Assert.Equal("/admin/**", vm.ExcludePathsText);
+    }
+
+    [Fact]
+    public async Task LockFileFillsOnlyEmptyFields()
+    {
+        var services = new TestServices
+        {
+            Kiota =
+            {
+                LockToReturn = new KiotaLock
+                {
+                    DescriptionLocation = "https://example.com/openapi.json",
+                    ClientNamespaceName = "Lock.Ns",
+                    ClientClassName = "LockClient",
+                    Language = "CSharp",
+                    TypeAccessModifier = "Internal",
+                    IncludePatterns = ["/pets/**"]
+                }
+            }
+        };
+        var vm = CreateViewModel(services);
+        vm.ClientName = "TypedByUser";
+        var folder = CreateTempDirectory();
+        vm.DestinationFolder = folder;
+
+        await vm.LoadLockInfoAsync(folder);
+
+        Assert.True(vm.HasLockInfo);
+        Assert.Equal("https://example.com/openapi.json", vm.Url);
+        Assert.False(vm.IsFileMode);
+        Assert.Equal("Lock.Ns", vm.Namespace);
+        Assert.Equal("TypedByUser", vm.ClientName);
+        Assert.Equal("C#", vm.Language);
+        Assert.Equal("Internal", vm.AccessModifier);
+        Assert.Equal("/pets/**", vm.IncludePathsText);
+    }
+
+    [Fact]
+    public async Task CopyCommandCopiesPreview()
+    {
+        var services = new TestServices();
+        var vm = CreateViewModel(services);
+        vm.Url = "https://example.com/openapi.json";
+
+        await vm.CopyCommandCommand.ExecuteAsync(null);
+
+        Assert.Equal("kiota generate -d https://example.com/openapi.json", services.Ui.LastClipboardText);
+    }
+
+    [Fact]
+    public void DroppedFileSwitchesToFileModeAndDroppedFolderSetsDestination()
+    {
+        var vm = CreateViewModel(new TestServices());
+        var folder = CreateTempDirectory();
+        var file = Path.Combine(folder, "openapi.yaml");
+        File.WriteAllText(file, "openapi: 3.0.0");
+
+        vm.HandleDroppedPath(file);
+        vm.HandleDroppedPath(folder);
+
+        Assert.True(vm.IsFileMode);
+        Assert.Equal(file, vm.Url);
+        Assert.Equal(folder, vm.DestinationFolder);
+    }
+
+    [Fact]
+    public void SplitPatternsAcceptsLinesAndCommas()
+    {
+        Assert.Equal(["/a/**", "/b", "/c#GET"], MainWindowViewModel.SplitPatterns(" /a/** \r\n/b, /c#GET\n\n"));
+        Assert.Empty(MainWindowViewModel.SplitPatterns("   "));
+    }
+
     private static MainWindowViewModel CreateViewModel(TestServices services)
     {
         return new MainWindowViewModel(services.Kiota, services.Update, services.Settings, services.Ui);
@@ -222,10 +379,15 @@ public sealed class MainWindowViewModelTests
         public bool RefreshClientCancellationObserved { get; private set; }
         public OperationResult GenerateClientResult { get; set; } = OperationResult.Success("Client generated.");
 
+        public KiotaLock? LockToReturn { get; set; }
+        public IReadOnlyList<string>? LastIncludePaths { get; private set; }
+
         public Task<OperationResult> GenerateClient(string url, string ns, string clientName, string language, string accessModifier,
-            string destination, bool clean, CancellationToken ct = default)
+            string destination, bool clean, IReadOnlyList<string>? includePaths = null,
+            IReadOnlyList<string>? excludePaths = null, CancellationToken ct = default)
         {
             GenerateClientCalls++;
+            LastIncludePaths = includePaths;
             if (!BlockGenerateUntilCanceled)
             {
                 return Task.FromResult(GenerateClientResult);
@@ -249,8 +411,21 @@ public sealed class MainWindowViewModelTests
         }
 
         public Task<OperationResult> GenerateKiotaClient(string url, string ns, string clientName, string language, string accessModifier,
-            string destination, bool clean, CancellationToken ct = default)
+            string destination, bool clean, IReadOnlyList<string>? includePaths = null,
+            IReadOnlyList<string>? excludePaths = null, CancellationToken ct = default)
             => Task.FromResult(OperationResult.Success("Generated."));
+
+        public Task<KiotaLock?> ReadLockAsync(string destination, CancellationToken ct = default)
+            => Task.FromResult(LockToReturn);
+
+        public string? GetLanguageLabel(string lockLanguage) => lockLanguage == "CSharp" ? "C#" : null;
+
+        public string BuildGenerateCommandPreview(string url, string ns, string clientName, string language,
+            string accessModifier, string destination, IReadOnlyList<string>? includePaths = null,
+            IReadOnlyList<string>? excludePaths = null)
+            => $"kiota generate -d {url}";
+
+        public Task<string?> GetKiotaVersionAsync(CancellationToken ct = default) => Task.FromResult<string?>("1.0.0");
 
         public Task<OperationResult> UpdateClient(string destination, CancellationToken ct = default)
         {
@@ -343,6 +518,17 @@ public sealed class MainWindowViewModelTests
         public Task<double> GetDoubleAsync(string key, double defaultValue) => Task.FromResult(defaultValue);
 
         public Task SetDoubleAsync(string key, double value) => Task.CompletedTask;
+
+        public Dictionary<string, string> Strings { get; } = [];
+
+        public Task<string?> GetStringAsync(string key)
+            => Task.FromResult(Strings.TryGetValue(key, out var value) ? value : null);
+
+        public Task SetStringAsync(string key, string value)
+        {
+            Strings[key] = value;
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class FakeUiService : IUiService
@@ -350,5 +536,18 @@ public sealed class MainWindowViewModelTests
         public Task<string?> OpenFilePickerAsync(string title, string[] extensions) => Task.FromResult<string?>(null);
 
         public Task<string?> OpenFolderPickerAsync(string title) => Task.FromResult<string?>(null);
+
+        public string? LastClipboardText { get; private set; }
+        public string? LastTheme { get; private set; }
+
+        public Task<bool> OpenFolderInFileManagerAsync(string path) => Task.FromResult(true);
+
+        public Task CopyToClipboardAsync(string text)
+        {
+            LastClipboardText = text;
+            return Task.CompletedTask;
+        }
+
+        public void ApplyTheme(string themeMode) => LastTheme = themeMode;
     }
 }

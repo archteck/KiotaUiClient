@@ -3,8 +3,10 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 
 using KiotaUiClient.Core.Application.Interfaces;
+using KiotaUiClient.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace KiotaUiClient.Views;
@@ -57,7 +59,17 @@ public partial class MainWindow : Window
             _titleBar.PointerPressed += TitleBar_PointerPressed;
         }
 
-        Opened += async (_, _) => { await LoadWindowSizeAsync(); };
+        Opened += async (_, _) =>
+        {
+            await LoadWindowSizeAsync();
+            if (DataContext is MainWindowViewModel vm)
+            {
+                await vm.InitializeAsync();
+            }
+        };
+
+        AddHandler(DragDrop.DragOverEvent, OnDragOver);
+        AddHandler(DragDrop.DropEvent, OnDrop);
 
         // Persist size on close without blocking the UI thread.
         Closing += async (_, _) => { await SaveWindowSizeAsync(); };
@@ -164,5 +176,19 @@ public partial class MainWindow : Window
     }
 
     private void Exit_OnClick(object sender, RoutedEventArgs e) => Close();
+
+    private static void OnDragOver(object? sender, DragEventArgs e)
+    {
+        e.DragEffects = e.DataTransfer.Contains(DataFormat.File) ? DragDropEffects.Copy : DragDropEffects.None;
+    }
+
+    private void OnDrop(object? sender, DragEventArgs e)
+    {
+        var path = e.DataTransfer.TryGetFiles()?.FirstOrDefault()?.TryGetLocalPath();
+        if (path is not null && DataContext is MainWindowViewModel vm)
+        {
+            vm.HandleDroppedPath(path);
+        }
+    }
 }
 

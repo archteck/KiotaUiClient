@@ -14,4 +14,8 @@ public class KiotaLock
     public string Language { get; set; } = "CSharp";
     [JsonPropertyName("typeAccessModifier")]
     public string TypeAccessModifier { get; set; } = "Public";
+    [JsonPropertyName("includePatterns")]
+    public List<string> IncludePatterns { get; set; } = [];
+    [JsonPropertyName("excludePatterns")]
+    public List<string> ExcludePatterns { get; set; } = [];
 }

@@ -1,20 +1,19 @@
 ﻿using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Input.Platform;
 using Avalonia.Platform.Storage;
+using Avalonia.Styling;
 using KiotaUiClient.Core.Application.Interfaces;
 
 namespace KiotaUiClient.Services;
 
 public class UiService : IUiService
 {
-    private static IStorageProvider? GetStorageProvider()
-    {
-        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-        {
-            return desktop.MainWindow?.StorageProvider;
-        }
-        return null;
-    }
+    private static Window? GetMainWindow()
+        => (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
+
+    private static IStorageProvider? GetStorageProvider() => GetMainWindow()?.StorageProvider;
 
     public async Task<string?> OpenFilePickerAsync(string title, string[] extensions)
     {
@@ -46,5 +45,40 @@ public class UiService : IUiService
         });
 
         return folders.Count > 0 ? folders[0].Path.LocalPath : null;
+    }
+
+    public async Task<bool> OpenFolderInFileManagerAsync(string path)
+    {
+        var launcher = GetMainWindow()?.Launcher;
+        if (launcher is null || !Directory.Exists(path))
+        {
+            return false;
+        }
+
+        return await launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(path));
+    }
+
+    public async Task CopyToClipboardAsync(string text)
+    {
+        var clipboard = GetMainWindow()?.Clipboard;
+        if (clipboard is not null)
+        {
+            await clipboard.SetTextAsync(text);
+        }
+    }
+
+    public void ApplyTheme(string themeMode)
+    {
+        if (Application.Current is null)
+        {
+            return;
+        }
+
+        Application.Current.RequestedThemeVariant = themeMode switch
+        {
+            "Light" => ThemeVariant.Light,
+            "Dark" => ThemeVariant.Dark,
+            _ => ThemeVariant.Default
+        };
     }
 }

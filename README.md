@@ -38,6 +38,17 @@ The application interface includes several fields that correspond to Kiota's com
 
 - **Destination Folder**: The output folder where generated code will be placed (required)
 
+- **Filter endpoints (optional)**: include/exclude path patterns, one per line (e.g. `/users/**`, `/orders/{id}#GET`), passed to Kiota as `--include-path` / `--exclude-path`
+
+### Productivity
+- **Recent clients**: every successful generation is remembered (last 10). Pick one from the list to fill the whole form again.
+- **kiota-lock.json detection**: choosing a destination folder that already holds a client shows what is there and fills the empty fields from the lock file (including include/exclude patterns, which Refresh now keeps).
+- **Equivalent command**: the `kiota generate` command for the current form is shown live and can be copied for scripts or CI.
+- **Drag and drop**: drop an OpenAPI file to use it as the source, or a folder to use it as the destination.
+- **Open folder / Copy / Clear** next to the log.
+- **Theme**: View → Theme → System, Light or Dark (remembered).
+- **App updates** live in the Help menu; when a new version exists, a banner offers *Update & relaunch*.
+
 ### Actions
 - **Browse**: Select a destination folder
 - **Generate Client**: Generate a new API client
