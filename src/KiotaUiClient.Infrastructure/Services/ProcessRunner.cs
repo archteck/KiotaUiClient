@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using ArchTeck.AppKit.Tools;
 using KiotaUiClient.Core.Application.Interfaces;
 
 namespace KiotaUiClient.Infrastructure.Services;
@@ -21,10 +22,24 @@ public class ProcessRunner : IProcessRunner
             psi.ArgumentList.Add(arg);
         }
 
+        // Finds dotnet/kiota when the app's PATH lacks them (opened from Finder, or kiota installed just now).
+        DotnetTools.Prepare(psi);
+
         var outputBuilder = new System.Text.StringBuilder();
         var errorBuilder = new System.Text.StringBuilder();
 
-        using var proc = Process.Start(psi);
+        Process? started;
+        try
+        {
+            started = Process.Start(psi);
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            return new ProcessExecutionResult(-1, string.Empty,
+                $"Could not start '{file}': {ex.Message}. Is the .NET SDK installed?");
+        }
+
+        using var proc = started;
         if (proc is null)
         {
             return new ProcessExecutionResult(-1, string.Empty, $"Failed to start process '{file}'.");
