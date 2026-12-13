@@ -6,7 +6,7 @@ This application allows you to:
 - Update existing client code
 - Refresh client code from an existing kiota-lock.json file
 
-<img width="847" height="808" alt="image" src="https://github.com/user-attachments/assets/7810db5c-b956-4460-9de8-8b2982207c2e" />
+<p align="center"><img src="docs/images/kiota-main.png" width="820" alt="KiotaUiClient main window: a C# client generated from an OpenAPI URL, with the kiota-lock.json banner, the colour-coded log and the equivalent kiota command" /></p>
 
 ## Requirements
 - .NET 11.0
@@ -39,7 +39,9 @@ The application interface includes several fields that correspond to Kiota's com
 
 - **Destination Folder**: The output folder where generated code will be placed (required)
 
-- **Filter endpoints (optional)**: include/exclude path patterns, one per line (e.g. `/users/**`, `/orders/{id}#GET`), passed to Kiota as `--include-path` / `--exclude-path`. **Choose from the API...** reads the paths with `kiota show` and lets you tick them in a tree; the selection is turned into include patterns.
+- **Filter endpoints (optional)**: include/exclude path patterns, one per line (e.g. `/users/**`, `/orders/{id}#GET`), passed to Kiota as `--include-path` / `--exclude-path`. **Choose endpoints...** reads the paths with `kiota show` and lets you tick them in a tree (pre-ticked from an existing kiota-lock.json); the selection is turned into include or exclude patterns.
+
+  <p align="center"><img src="docs/images/kiota-picker.png" width="520" alt="Endpoint picker: the paths from kiota show in a tree with tri-state checkboxes, and the include/exclude patterns the selection produces" /></p>
 
 ### Productivity
 - **Recent clients**: every successful generation is remembered (last 10). Pick one from the list to fill the whole form again.
