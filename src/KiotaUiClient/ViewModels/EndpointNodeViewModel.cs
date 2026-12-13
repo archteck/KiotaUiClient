@@ -25,6 +25,19 @@ public partial class EndpointNodeViewModel : ViewModelBase
     public string Name { get; }
     public string Path { get; }
     public EndpointNodeViewModel? Parent { get; }
+    /// <summary>Number of paths under this one, shown next to the name; empty for a leaf.</summary>
+    public string DescendantCountText
+    {
+        get
+        {
+            var count = SelfAndDescendants().Count() - 1;
+            return count == 0 ? string.Empty : $"{count}";
+        }
+    }
+
+    public bool IsParameter => Name.StartsWith('{');
+
+    public int Depth => Parent is null ? 0 : Parent.Depth + 1;
     public ObservableCollection<EndpointNodeViewModel> Children { get; } = [];
 
     [ObservableProperty]
@@ -58,7 +71,7 @@ public partial class EndpointNodeViewModel : ViewModelBase
         Parent?.RefreshFromChildren();
     }
 
-    private void SetCheckedSilently(bool? value)
+    internal void SetCheckedSilently(bool? value)
     {
         _updating = true;
         try

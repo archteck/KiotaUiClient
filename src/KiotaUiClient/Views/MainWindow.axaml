@@ -186,13 +186,14 @@
 
                     <Expander Header="Filter endpoints (optional)" HorizontalAlignment="Stretch" Margin="0,5,0,0">
                         <StackPanel Spacing="4">
-                            <TextBlock Classes="Hint" Text="One pattern per line, e.g. /users/** or /orders/{id}#GET. Leave empty to generate everything." />
-                            <Grid ColumnDefinitions="*,Auto">
-                                <TextBlock Text="Include paths" FontSize="12" VerticalAlignment="Center" />
-                                <Button Grid.Column="1" Classes="Small" Content="Choose from the API..."
+                            <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+                                <TextBlock Classes="Hint" TextWrapping="Wrap" VerticalAlignment="Center"
+                                           Text="Pick the endpoints in a tree, or type glob patterns below (one per line, e.g. /users/** or /orders/{id}#GET). Empty generates everything." />
+                                <Button Grid.Column="1" Classes="accent" Margin="8,0,0,0" Content="Choose endpoints..."
                                         Command="{Binding ChooseEndpointsCommand}"
-                                        ToolTip.Tip="Read the paths with kiota show and tick the ones to generate" />
+                                        ToolTip.Tip="Read the paths from the OpenAPI description and tick the ones to generate" />
                             </Grid>
+                            <TextBlock Text="Include paths" FontSize="12" />
                             <TextBox Text="{Binding IncludePathsText}" AcceptsReturn="True" MinHeight="60" PlaceholderText="/users/**" />
                             <TextBlock Text="Exclude paths" FontSize="12" />
                             <TextBox Text="{Binding ExcludePathsText}" AcceptsReturn="True" MinHeight="60" PlaceholderText="/admin/**" />

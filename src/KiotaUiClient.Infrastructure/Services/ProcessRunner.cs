@@ -15,6 +15,9 @@ public class ProcessRunner : IProcessRunner
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true,
+            // Read the raw bytes and pick the encoding afterwards: on Windows kiota may write the OEM code page.
+            StandardOutputEncoding = ConsoleOutputDecoder.ByteEncoding,
+            StandardErrorEncoding = ConsoleOutputDecoder.ByteEncoding,
         };
 
         foreach (var arg in args)
@@ -87,6 +90,7 @@ public class ProcessRunner : IProcessRunner
             throw;
         }
 
-        return new ProcessExecutionResult(proc.ExitCode, outputBuilder.ToString(), errorBuilder.ToString());
+        return new ProcessExecutionResult(proc.ExitCode, ConsoleOutputDecoder.Decode(outputBuilder.ToString()),
+            ConsoleOutputDecoder.Decode(errorBuilder.ToString()));
     }
 }
