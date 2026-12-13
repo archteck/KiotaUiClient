@@ -553,16 +553,22 @@ public partial class MainWindowViewModel : ViewModelBase
         }
 
         StatusMessage = result.Message;
-        var patterns = await _uiService.PickEndpointsAsync(result.Value, SplitPatterns(IncludePathsText));
-        if (patterns is null)
+        var selection = await _uiService.PickEndpointsAsync(result.Value,
+            new EndpointSelection(SplitPatterns(IncludePathsText), SplitPatterns(ExcludePathsText)));
+        if (selection is null)
         {
             return;
         }
 
-        IncludePathsText = string.Join(Environment.NewLine, patterns);
-        StatusMessage = patterns.Count == 0
-            ? "All paths selected: no include filter."
-            : $"{patterns.Count} include pattern(s) set from the endpoint picker.";
+        IncludePathsText = string.Join(Environment.NewLine, selection.IncludePaths);
+        ExcludePathsText = string.Join(Environment.NewLine, selection.ExcludePaths);
+        StatusMessage = (selection.IncludePaths.Count, selection.ExcludePaths.Count) switch
+        {
+            (0, 0) => "All paths selected: no filter.",
+            (var i, 0) => $"{i} include pattern(s) set from the endpoint picker.",
+            (0, var e) => $"{e} exclude pattern(s) set from the endpoint picker.",
+            var (i, e) => $"{i} include and {e} exclude pattern(s) set from the endpoint picker.",
+        };
     }
 
     [RelayCommand]

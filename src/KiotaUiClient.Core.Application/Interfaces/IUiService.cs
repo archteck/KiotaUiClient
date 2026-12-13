@@ -9,8 +9,11 @@ public interface IUiService
     Task<bool> OpenFolderInFileManagerAsync(string path);
     Task CopyToClipboardAsync(string text);
 
-    /// <summary>Shows the endpoint picker; returns the include patterns, or null when cancelled.</summary>
-    Task<IReadOnlyList<string>?> PickEndpointsAsync(IReadOnlyList<EndpointNode> tree, IReadOnlyList<string> currentPatterns);
+    /// <summary>
+    /// Shows the endpoint picker, ticked from the current include/exclude patterns; returns the new patterns,
+    /// or null when cancelled.
+    /// </summary>
+    Task<EndpointSelection?> PickEndpointsAsync(IReadOnlyList<EndpointNode> tree, EndpointSelection current);
 
     /// <summary>Applies the theme: "System", "Light" or "Dark".</summary>
     void ApplyTheme(string themeMode);

@@ -10,11 +10,16 @@ namespace KiotaUiClient.Infrastructure.Services;
 ///  │  └─{id}
 ///  └─stores
 /// </code>
-/// Each level is indented by three characters.
+/// Each level is indented by three characters. The parser does not rely on the box-drawing characters
+/// themselves: when the output was read with the wrong encoding they show up as "ÃÄ", "?" or "�", so any
+/// prefix of spaces, line-drawing or non-ASCII characters is treated as tree drawing.
 /// </summary>
 public static class KiotaShowParser
 {
     private const int IndentWidth = 3;
+
+    /// <summary>Prefix of a root line: one space and a two-character connector, e.g. " ├─".</summary>
+    private const int RootPrefixWidth = 3;
 
     public static IReadOnlyList<EndpointNode> Parse(string output)
     {
@@ -35,20 +40,21 @@ public static class KiotaShowParser
         var stack = new List<EndpointNode>();
         for (var i = start + 1; i < lines.Length; i++)
         {
-            var line = lines[i];
+            var line = NormalizeMojibake(lines[i]);
             if (string.IsNullOrWhiteSpace(line))
             {
                 break;
             }
 
-            var marker = IndexOfConnector(line);
-            if (marker < 0)
+            var prefix = PrefixLength(line);
+            if (prefix < 2 || prefix == line.Length || line.Trim().Length == prefix)
             {
+                // Not a tree line (e.g. the hint kiota prints after the tree).
                 break;
             }
 
-            var depth = Math.Max(0, (marker - 1) / IndentWidth);
-            var name = line[(marker + 2)..].Trim();
+            var depth = Math.Max(0, (prefix - RootPrefixWidth) / IndentWidth);
+            var name = line[prefix..].Trim();
             if (name.Length == 0)
             {
                 continue;
@@ -82,15 +88,47 @@ public static class KiotaShowParser
         return roots;
     }
 
-    private static int IndexOfConnector(string line)
+    /// <summary>Number of leading characters that belong to the tree drawing.</summary>
+    private static int PrefixLength(string line)
     {
-        var a = line.IndexOf("├─", StringComparison.Ordinal);
-        var b = line.IndexOf("└─", StringComparison.Ordinal);
-        if (a < 0)
+        var i = 0;
+        while (i < line.Length && IsTreeChar(line[i]))
         {
-            return b;
+            i++;
         }
 
-        return b < 0 ? a : Math.Min(a, b);
+        // A line must contain a connector, not only indentation.
+        return line.AsSpan(0, i).Trim().Length == 0 ? 0 : i;
+    }
+
+    private static bool IsTreeChar(char c) =>
+        c is ' ' or '\t' or '|' or '+' or '`' or '\\' or '-' or '?' || c > '\u007F';
+
+    /// <summary>
+    /// UTF-8 output read as Windows-1252 turns each box character into three characters ("â”œ").
+    /// Collapse them back to one so the indentation keeps three characters per level.
+    /// </summary>
+    private static string NormalizeMojibake(string line)
+    {
+        if (!line.Contains("â”", StringComparison.Ordinal))
+        {
+            return line;
+        }
+
+        var builder = new System.Text.StringBuilder(line.Length);
+        for (var i = 0; i < line.Length; i++)
+        {
+            if (i + 2 < line.Length && line[i] == 'â' && line[i + 1] == '”')
+            {
+                builder.Append('\u2500');
+                i += 2;
+            }
+            else
+            {
+                builder.Append(line[i]);
+            }
+        }
+
+        return builder.ToString();
     }
 }

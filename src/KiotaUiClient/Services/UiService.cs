@@ -70,8 +70,8 @@ public class UiService : IUiService
         }
     }
 
-    public async Task<IReadOnlyList<string>?> PickEndpointsAsync(IReadOnlyList<EndpointNode> tree,
-        IReadOnlyList<string> currentPatterns)
+    public async Task<EndpointSelection?> PickEndpointsAsync(IReadOnlyList<EndpointNode> tree,
+        EndpointSelection current)
     {
         var owner = GetMainWindow();
         if (owner is null)
@@ -79,10 +79,10 @@ public class UiService : IUiService
             return null;
         }
 
-        var vm = new EndpointPickerViewModel(tree, currentPatterns);
+        var vm = new EndpointPickerViewModel(tree, current.IncludePaths, current.ExcludePaths);
         var window = new EndpointPickerWindow { DataContext = vm };
         var accepted = await window.ShowDialog<bool>(owner);
-        return accepted ? vm.BuildIncludePatterns() : null;
+        return accepted ? vm.BuildSelection() : null;
     }
 
     public void ApplyTheme(string themeMode)

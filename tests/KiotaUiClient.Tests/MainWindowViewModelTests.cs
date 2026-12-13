@@ -339,7 +339,30 @@ public sealed class MainWindowViewModelTests
         var services = new TestServices
         {
             Kiota = { ShowResult = new OperationResult<IReadOnlyList<EndpointNode>>(true, tree, "1 path") },
-            Ui = { PickerResult = ["/pets", "/pets/**"] }
+            Ui = { PickerResult = new EndpointSelection(["/pets", "/pets/**"], []) }
+        };
+        var vm = CreateViewModel(services);
+        vm.Url = "https://example.com/openapi.json";
+        vm.IncludePathsText = "/old";
+        vm.ExcludePathsText = "/old/admin/**";
+
+        await vm.ChooseEndpointsCommand.ExecuteAsync(null);
+
+        Assert.Equal(["/old"], services.Ui.PickerReceived!.IncludePaths);
+        Assert.Equal(["/old/admin/**"], services.Ui.PickerReceived.ExcludePaths);
+        Assert.Equal($"/pets{Environment.NewLine}/pets/**", vm.IncludePathsText);
+        Assert.Equal(string.Empty, vm.ExcludePathsText);
+        Assert.False(vm.HasError);
+    }
+
+    [Fact]
+    public async Task ChooseEndpointsCanWriteExcludePatterns()
+    {
+        var tree = new List<EndpointNode> { new("pets", "/pets") };
+        var services = new TestServices
+        {
+            Kiota = { ShowResult = new OperationResult<IReadOnlyList<EndpointNode>>(true, tree, "1 path") },
+            Ui = { PickerResult = new EndpointSelection([], ["/admin", "/admin/**"]) }
         };
         var vm = CreateViewModel(services);
         vm.Url = "https://example.com/openapi.json";
@@ -347,9 +370,9 @@ public sealed class MainWindowViewModelTests
 
         await vm.ChooseEndpointsCommand.ExecuteAsync(null);
 
-        Assert.Equal(["/old"], services.Ui.PickerReceivedPatterns);
-        Assert.Equal($"/pets{Environment.NewLine}/pets/**", vm.IncludePathsText);
-        Assert.False(vm.HasError);
+        Assert.Equal(string.Empty, vm.IncludePathsText);
+        Assert.Equal($"/admin{Environment.NewLine}/admin/**", vm.ExcludePathsText);
+        Assert.Contains("2 exclude", vm.StatusMessage);
     }
 
     [Fact]
@@ -604,13 +627,13 @@ public sealed class MainWindowViewModelTests
 
         public void ApplyTheme(string themeMode) => LastTheme = themeMode;
 
-        public IReadOnlyList<string>? PickerResult { get; set; }
-        public IReadOnlyList<string>? PickerReceivedPatterns { get; private set; }
+        public EndpointSelection? PickerResult { get; set; }
+        public EndpointSelection? PickerReceived { get; private set; }
 
-        public Task<IReadOnlyList<string>?> PickEndpointsAsync(IReadOnlyList<EndpointNode> tree,
-            IReadOnlyList<string> currentPatterns)
+        public Task<EndpointSelection?> PickEndpointsAsync(IReadOnlyList<EndpointNode> tree,
+            EndpointSelection current)
         {
-            PickerReceivedPatterns = currentPatterns;
+            PickerReceived = current;
             return Task.FromResult(PickerResult);
         }
     }

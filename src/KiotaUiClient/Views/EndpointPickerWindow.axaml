@@ -4,14 +4,23 @@
         x:Class="KiotaUiClient.Views.EndpointPickerWindow"
         x:DataType="vm:EndpointPickerViewModel"
         Icon="/Assets/kiotaui.ico"
-        Width="560" Height="640" MinWidth="420" MinHeight="400"
+        Width="620" Height="720" MinWidth="460" MinHeight="460"
         WindowStartupLocation="CenterOwner"
         Title="Choose endpoints">
     <DockPanel Margin="16">
-        <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,10"
-                   Text="Tick the paths to generate. A ticked path includes everything under it." />
-        <TextBox DockPanel.Dock="Top" Margin="0,0,0,10" PlaceholderText="Filter paths..."
-                 Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged}" />
+        <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,12">
+            <TextBlock Text="Choose the endpoints to generate" FontSize="16" FontWeight="SemiBold" />
+            <TextBlock TextWrapping="Wrap" FontSize="12" Opacity="0.75"
+                       Text="Tick a path to include it with everything under it; untick to leave it out. The filter is saved in kiota-lock.json, so Refresh and Update keep it." />
+        </StackPanel>
+
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+            <TextBox PlaceholderText="Filter paths..." Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged}" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="8,0,0,0">
+                <Button Content="Expand all" Command="{Binding ExpandAllCommand}" />
+                <Button Content="Collapse all" Command="{Binding CollapseAllCommand}" />
+            </StackPanel>
+        </Grid>
 
         <Grid DockPanel.Dock="Bottom" ColumnDefinitions="Auto,*,Auto" Margin="0,12,0,0">
             <StackPanel Orientation="Horizontal" Spacing="8">
@@ -20,11 +29,21 @@
             </StackPanel>
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
                 <Button Content="Cancel" Click="Cancel_OnClick" IsCancel="True" />
-                <Button Content="Use selection" Classes="accent" Click="Ok_OnClick" IsDefault="True" />
+                <Button Content="Use selection" Classes="accent" Click="Ok_OnClick" IsDefault="True"
+                        IsEnabled="{Binding HasSelection}" />
             </StackPanel>
         </Grid>
 
-        <TextBlock DockPanel.Dock="Bottom" Text="{Binding SelectionSummary}" FontSize="12" Margin="0,8,0,0" Opacity="0.75" />
+        <StackPanel DockPanel.Dock="Bottom" Spacing="4" Margin="0,10,0,0">
+            <TextBlock Text="{Binding SelectionSummary}" FontSize="12" FontWeight="SemiBold" />
+            <Border BorderThickness="1" CornerRadius="4" Padding="8,6" MaxHeight="110"
+                    BorderBrush="{DynamicResource LogBorderBrush}">
+                <ScrollViewer HorizontalScrollBarVisibility="Auto">
+                    <SelectableTextBlock Text="{Binding PatternPreview}" FontSize="12" Opacity="0.85"
+                                         FontFamily="Cascadia Code,Consolas,Menlo,Monospace" />
+                </ScrollViewer>
+            </Border>
+        </StackPanel>
 
         <Border BorderThickness="1" CornerRadius="4" BorderBrush="{DynamicResource LogBorderBrush}">
             <TreeView ItemsSource="{Binding Roots}">
@@ -33,12 +52,24 @@
                         <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
                         <Setter Property="IsVisible" Value="{Binding IsVisible}" />
                     </Style>
+                    <!-- Path parameters such as {id} are shown in italics so plain segments stand out. -->
+                    <Style Selector="TextBlock.param">
+                        <Setter Property="FontStyle" Value="Italic" />
+                        <Setter Property="Opacity" Value="0.75" />
+                    </Style>
                 </TreeView.Styles>
                 <TreeView.ItemTemplate>
                     <TreeDataTemplate DataType="vm:EndpointNodeViewModel" ItemsSource="{Binding Children}">
-                        <CheckBox IsThreeState="False" IsChecked="{Binding IsChecked, Mode=TwoWay}">
-                            <TextBlock Text="{Binding Name}" FontFamily="Cascadia Code,Consolas,Monospace" FontSize="12"
-                                       ToolTip.Tip="{Binding Path}" />
+                        <CheckBox IsThreeState="False" IsChecked="{Binding IsChecked, Mode=TwoWay}" ToolTip.Tip="{Binding Path}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="{Binding Name}" FontFamily="Cascadia Code,Consolas,Menlo,Monospace" FontSize="12"
+                                           VerticalAlignment="Center" Classes.param="{Binding IsParameter}" />
+                                <Border CornerRadius="8" Padding="6,0" VerticalAlignment="Center"
+                                        Background="{DynamicResource InfoBackgroundBrush}"
+                                        IsVisible="{Binding DescendantCountText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                    <TextBlock Text="{Binding DescendantCountText}" FontSize="10" Opacity="0.8" />
+                                </Border>
+                            </StackPanel>
                         </CheckBox>
                     </TreeDataTemplate>
                 </TreeView.ItemTemplate>
