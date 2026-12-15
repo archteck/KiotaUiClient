@@ -47,18 +47,19 @@ public static class KiotaShowParser
             }
 
             var prefix = PrefixLength(line);
-            if (prefix < 2 || prefix == line.Length || line.Trim().Length == prefix)
+            if (prefix < RootPrefixWidth)
             {
                 // Not a tree line (e.g. the hint kiota prints after the tree).
                 break;
             }
 
-            var depth = Math.Max(0, (prefix - RootPrefixWidth) / IndentWidth);
             var name = line[prefix..].Trim();
             if (name.Length == 0)
             {
                 continue;
             }
+
+            var depth = (prefix - RootPrefixWidth) / IndentWidth;
 
             if (depth > stack.Count)
             {
@@ -98,7 +99,14 @@ public static class KiotaShowParser
         }
 
         // A line must contain a connector, not only indentation.
-        return line.AsSpan(0, i).Trim().Length == 0 ? 0 : i;
+        if (line.AsSpan(0, i).Trim().Length == 0)
+        {
+            return 0;
+        }
+
+        // The drawing is always three characters per level. A name that starts with a character that looks
+        // like drawing ("-beta", "évents") would make the prefix longer: give those characters back.
+        return i - (i % IndentWidth);
     }
 
     private static bool IsTreeChar(char c) =>
