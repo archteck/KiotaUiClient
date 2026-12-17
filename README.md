@@ -1,4 +1,9 @@
 # KiotaUiClient
+
+> [!IMPORTANT]
+> **KiotaUiClient is now part of [DevToolsHub](https://github.com/archteck/DevToolsHub)**, as the *API client generator* tool, and this repository is archived.
+> The releases below still work, but new features and fixes only go to DevToolsHub. DevToolsHub reads your KiotaUiClient settings the first time you open the tool.
+
 KiotaUiClient is a desktop application built with Avalonia UI that provides a graphical interface for Microsoft's Kiota OpenAPI SDK generator. This tool simplifies the process of generating API client code from OpenAPI specifications.
 ## Overview
 This application allows you to:
